@@ -1,0 +1,22 @@
+services:
+  crm:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./data:/app/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+  telegram:
+    build: .
+    env_file: .env
+    environment:
+      CRM_BASE_URL: http://crm:8000
+    command: python -c "from app.telegram_bot import run; run()"
+    depends_on:
+      crm:
+        condition: service_healthy
+    volumes: ["./data:/app/data"]

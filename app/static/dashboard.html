@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Project Assistant — Demo CRM</title>
+  <style>
+    :root { --navy:#10243e; --blue:#2864dc; --sky:#edf4ff; --ink:#192334; --muted:#617084; --line:#dce4ef; --good:#16794a; --warn:#a85b00; --card:#fff; }
+    * { box-sizing:border-box; } body { margin:0; background:#f5f7fb; color:var(--ink); font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    header { background:linear-gradient(120deg,var(--navy),#1a4d8b); color:#fff; padding:32px max(24px,calc((100vw - 1160px)/2)); }
+    header h1 { margin:0; font-size:28px; } header p { margin:6px 0 0; color:#d9e7ff; }
+    .badge { display:inline-block; margin-top:14px; padding:4px 10px; border:1px solid #78a8ee; border-radius:999px; font-size:12px; color:#e7f1ff; }
+    main { max-width:1160px; margin:0 auto; padding:24px; } .toolbar { display:flex; justify-content:space-between; gap:16px; align-items:center; margin-bottom:20px; }
+    select, button { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; color:var(--ink); font:inherit; } button { cursor:pointer; background:var(--blue); color:#fff; border-color:var(--blue); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin-bottom:16px; } .two { display:grid; grid-template-columns:1.1fr .9fr; gap:16px; margin-bottom:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; box-shadow:0 3px 12px rgba(16,36,62,.04); }
+    h2 { font-size:16px; margin:0 0 14px; } .metric { font-size:28px; font-weight:700; } .label { color:var(--muted); font-size:13px; }
+    .client-name { font-size:22px; font-weight:700; margin-bottom:4px; } .status { color:var(--good); font-weight:600; }
+    .item { padding:12px 0; border-top:1px solid var(--line); } .item:first-child { border-top:0; padding-top:0; } .item-title { font-weight:650; } .meta { color:var(--muted); font-size:13px; margin-top:3px; }
+    .risk { border-left:3px solid #e29a27; padding-left:10px; margin:10px 0; } .empty { color:var(--muted); padding:8px 0; } .error { color:#b42318; }
+    .loading { color:var(--muted); } .loading::after { content:''; display:inline-block; width:1.1em; height:1.1em; margin-left:8px; vertical-align:-.2em; border:2px solid var(--line); border-top-color:var(--blue); border-radius:50%; animation:spin .8s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .state { display:inline-block; width:max-content; margin-top:6px; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; text-transform:uppercase; background:#eef2f7; color:#536174; }
+    .state-executed { background:#e8f7ef; color:#16794a; } .state-confirmed { background:#eaf1ff; color:#2457b8; } .state-requested { background:#fff4dd; color:#925400; } .state-cancelled { background:#f0f1f3; color:#596273; } .state-failed,.state-expired { background:#fdecec; color:#a12a2a; }
+    footer { max-width:1160px; margin:0 auto; padding:0 24px 30px; color:var(--muted); font-size:12px; }
+    @media (max-width:760px) { .grid,.two { grid-template-columns:1fr; } header { padding:24px; } main { padding:16px; } .toolbar { align-items:flex-start; flex-direction:column; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI Project Assistant</h1>
+    <p>Demo CRM · Integration-ready</p>
+    <span class="badge">DEMO DATA · Используются вымышленные данные. Реальные 1С/Битрикс24 не подключены.</span>
+  </header>
+  <main>
+    <div class="toolbar">
+      <label>Клиент: <select id="client"><option value="1">ООО Альфа</option><option value="2">АО Вектор</option><option value="3">ООО Орион</option></select></label>
+      <span><a href="/integration/readiness">Integration readiness</a> <button id="refresh">Обновить данные</button></span>
+    </div>
+    <div id="error" class="error"></div>
+    <section class="grid" id="metrics"></section>
+    <section class="two">
+      <article class="card"><h2>Карточка клиента</h2><div id="client-card" class="loading">Загрузка</div></article>
+      <article class="card"><h2>Открытые задачи</h2><div id="tasks" class="loading">Загрузка</div></article>
+    </section>
+    <section class="two">
+      <article class="card"><h2>Память проекта · timeline</h2><div id="timeline" class="loading">Загрузка</div></article>
+      <article class="card"><h2>Audit · requested → confirmed → executed</h2><div id="audit" class="loading">Загрузка</div></article>
+    </section>
+  </main>
+  <footer>Записи создаются через Telegram-бота или CLI. Для технической проверки API откройте <a href="/docs">Swagger UI</a>.</footer>
+  <script>
+    const $ = id => document.getElementById(id);
+    const date = value => value ? new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium'}).format(new Date(value)) : 'без срока';
+    const el = (tag, text, cls='') => { const node=document.createElement(tag); node.textContent=text; if(cls) node.className=cls; return node; };
+    const items = (target, values, build, empty='Нет данных') => { const root=$(target); root.replaceChildren(); if(!values.length){root.append(el('div',empty,'empty')); return;} values.forEach(value=>root.append(build(value))); };
+    const item = (title, detail, meta, detailClass='') => { const node=document.createElement('div'); node.className='item'; node.append(el('div',title,'item-title')); if(detail) node.append(el('div',detail,detailClass)); if(meta) node.append(el('div',meta,'meta')); return node; };
+    async function get(path){ const response=await fetch(path); if(!response.ok) throw new Error('Не удалось получить данные: '+response.status); return response.json(); }
+    const metricState={open:null,upcoming:null,overdue:null,risks:null,followups:null};
+    function renderMetrics(){
+      $('metrics').replaceChildren(...[
+        ['Открытые задачи',metricState.open], ['Ближайшие сроки',metricState.upcoming], ['Просрочено',metricState.overdue], ['Риски',metricState.risks], ['Нет follow-up',metricState.followups]
+      ].map(([label,value])=>{const card=document.createElement('article');card.className='card';card.append(el('div',value??'…','metric'),el('div',label,'label'));return card;}));
+    }
+    function loading(target){ const root=$(target); root.className='loading'; root.textContent='Загрузка'; }
+    function failed(target){ const root=$(target); root.className='error'; root.textContent='Не удалось загрузить этот блок. Повторите обновление.'; }
+    async function load(){
+      const id=$('client').value; $('error').textContent='';
+      Object.keys(metricState).forEach(key=>metricState[key]=null); renderMetrics();
+      ['client-card','tasks','timeline','audit'].forEach(loading);
+
+      get(`/clients/${id}/context`).then(context=>{
+        metricState.open=context.open_tasks.length; metricState.followups=context.follow_ups_without_tasks.length; renderMetrics();
+        const c=context.client; const card=$('client-card'); card.className='';
+        card.replaceChildren(el('div',c.name,'client-name'),el('div',`${c.industry} · ${c.status}`,'status'),el('p',c.description),el('div',`${c.contact_name}, ${c.contact_role}`,'meta'),el('div',c.contact_email,'meta'));
+        $('tasks').className=''; items('tasks',context.open_tasks,t=>item(t.title,t.description,`Срок: ${date(t.due_date)} · ${t.status}`),'Открытых задач нет');
+      }).catch(()=>{ failed('client-card'); failed('tasks'); });
+
+      get('/portfolio/pulse?days=14').then(pulse=>{
+        metricState.upcoming=pulse.upcoming_tasks.length; metricState.overdue=pulse.overdue_tasks.length; metricState.risks=pulse.unresolved_meeting_risks.length; renderMetrics();
+      }).catch(()=>{ metricState.upcoming=metricState.overdue=metricState.risks='—'; renderMetrics(); });
+
+      get(`/clients/${id}/timeline`).then(timeline=>{
+        $('timeline').className=''; items('timeline',timeline.slice(0,8),t=>item(t.title,t.details,`${date(t.occurred_at)} · ${t.event_type}${t.status?' · '+t.status:''}`),'История пока пуста');
+      }).catch(()=>failed('timeline'));
+
+      Promise.allSettled([get(`/clients/${id}/action-requests`),get(`/clients/${id}/audit-events`)]).then(results=>{
+        const values=results.filter(result=>result.status==='fulfilled').flatMap(result=>result.value);
+        if(!values.length && results.some(result=>result.status==='rejected')) return failed('audit');
+        $('audit').className=''; items('audit',values.slice(0,8),a=>item(a.summary||`${a.action}: ${a.entity_type}`,a.status||a.details,`${date(a.requested_at||a.created_at)} · ${a.correlation_id||a.actor||'system'}`,a.status?`state state-${a.status}`:''),'Изменений через demo-интерфейс пока нет');
+      });
+    }
+    renderMetrics(); $('refresh').addEventListener('click',load); $('client').addEventListener('change',load); load();
+  </script>
+</body>
+</html>
